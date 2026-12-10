@@ -97,3 +97,23 @@ def test_admin_auth_and_review_queue_resolution() -> None:
     queue_after = client.get("/api/v1/admin/review-queue", headers=headers)
     assert queue_after.status_code == 200
     assert len(queue_after.json()) == 0
+
+
+def test_admin_clear_demo_data() -> None:
+    client = _build_test_client()
+    login = client.post("/api/v1/admin/login", json={"username": "admin", "password": "admin123"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # Remove only synthetic past weeks ('seed') -> today's offers remain
+    res_hist = client.post("/api/v1/admin/maintenance/clear-demo?scope=synthetic_history", headers=headers)
+    assert res_hist.status_code == 200
+    assert res_hist.json()["deleted_flyers"] > 0
+
+    offers_after_hist = client.get("/api/v1/offers").json()
+    assert len(offers_after_hist) >= 15
+
+    # Remove all demo offers/flyers -> supermarkets stay registered for real uploads
+    res_all = client.post("/api/v1/admin/maintenance/clear-demo?scope=all_offers", headers=headers)
+    assert res_all.status_code == 200
+    assert client.get("/api/v1/offers").json() == []
+    assert len(client.get("/api/v1/supermarkets").json()) == 3

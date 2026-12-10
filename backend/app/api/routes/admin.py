@@ -264,3 +264,77 @@ def list_pipeline_runs(
     db: Session = Depends(get_db),
 ) -> list[PipelineRun]:
     return db.query(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(20).all()
+
+
+@router.post("/maintenance/clear-demo")
+def clear_demo_data(
+    scope: str = "synthetic_history",
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
+    """
+    Removes synthetic demo data so the catalog reflects only real flyers.
+    - synthetic_history: deletes flyers/offers with source_type='seed' and orphan products.
+    - all_offers: clears all flyers, offers, products, and pipeline runs while keeping supermarkets.
+    """
+    from app.models.domain import Flyer
+
+    if scope not in ("synthetic_history", "all_offers"):
+        raise HTTPException(status_code=400, detail="Escopo inválido (use synthetic_history ou all_offers)")
+
+    if scope == "all_offers":
+        deleted_offers = db.query(Offer).delete(synchronize_session=False)
+        deleted_pages = db.query(FlyerPage).delete(synchronize_session=False)
+        deleted_flyers = db.query(Flyer).delete(synchronize_session=False)
+        deleted_products = db.query(Product).delete(synchronize_session=False)
+        db.query(PipelineRun).delete(synchronize_session=False)
+        db.commit()
+        return {
+            "scope": scope,
+            "deleted_offers": deleted_offers,
+            "deleted_flyers": deleted_flyers + deleted_pages * 0,
+            "deleted_products": deleted_products,
+        }
+
+    seed_flyer_ids = [
+        fid for (fid,) in db.query(Flyer.id).filter(Flyer.source_type == "seed").all()
+    ]
+    deleted_offers = 0
+    deleted_flyers = 0
+    if seed_flyer_ids:
+        deleted_offers = (
+            db.query(Offer)
+            .filter(Offer.flyer_id.in_(seed_flyer_ids))
+            .delete(synchronize_session=False)
+        )
+        db.query(FlyerPage).filter(FlyerPage.flyer_id.in_(seed_flyer_ids)).delete(
+            synchronize_session=False
+        )
+        deleted_flyers = (
+            db.query(Flyer)
+            .filter(Flyer.id.in_(seed_flyer_ids))
+            .delete(synchronize_session=False)
+        )
+
+    # Clean up any products that no longer have offers
+    db.flush()
+    orphan_ids = [
+        p.id
+        for p in db.query(Product).all()
+        if db.query(Offer.id).filter((Offer.product_id == p.id) | (Offer.candidate_product_id == p.id)).first() is None
+    ]
+    deleted_products = 0
+    if orphan_ids:
+        deleted_products = (
+            db.query(Product)
+            .filter(Product.id.in_(orphan_ids))
+            .delete(synchronize_session=False)
+        )
+
+    db.commit()
+    return {
+        "scope": scope,
+        "deleted_offers": deleted_offers,
+        "deleted_flyers": deleted_flyers,
+        "deleted_products": deleted_products,
+    }

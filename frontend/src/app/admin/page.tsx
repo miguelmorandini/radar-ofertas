@@ -5,6 +5,7 @@ import { CheckCircle2, ExternalLink, LogOut, Play, PlusCircle, RefreshCw, Upload
 import {
   API_ROOT_URL,
   adminLogin,
+  clearDemoData,
   createSupermarket,
   fetchPipelineRuns,
   fetchReviewQueue,
@@ -162,6 +163,26 @@ export default function AdminPage() {
       await loadAdminData(token);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao cadastrar mercado");
+    }
+  };
+
+  const handleClearDemo = async (scope: "synthetic_history" | "all_offers") => {
+    if (!token) return;
+    const msg =
+      scope === "synthetic_history"
+        ? "Remover apenas os tabloides simulados de datas anteriores (seed), mantendo as ofertas de hoje?"
+        : "Zerar TODAS as ofertas e produtos de demonstração para começar apenas com tabloides reais (os supermercados cadastrados serão mantidos)?";
+    if (!window.confirm(msg)) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await clearDemoData(token, scope);
+      setStatusMsg(
+        `Limpeza concluída: ${res.deleted_flyers} tabloides, ${res.deleted_offers} ofertas e ${res.deleted_products} produtos removidos.`
+      );
+      await loadAdminData(token);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erro ao limpar dados");
     }
   };
 
@@ -469,6 +490,31 @@ export default function AdminPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Real-data cleanup */}
+      <section className="panel" style={{ marginTop: "1.25rem" }}>
+        <h2 className="panel-title">Modo dados reais (limpar demonstração)</h2>
+        <p style={{ margin: "0 0 0.9rem", color: "#52525b", fontSize: "0.9rem" }}>
+          Use estas ações para remover o histórico simulado criado na inicialização e manter no catálogo apenas tabloides reais enviados por você ou coletados via Apify/Gemini.
+        </p>
+        <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => handleClearDemo("synthetic_history")}
+          >
+            Remover só datas anteriores simuladas (seed)
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ borderColor: "#fca5a5", color: "#b91c1c" }}
+            onClick={() => handleClearDemo("all_offers")}
+          >
+            Zerar todas as ofertas de demo (manter só supermercados)
+          </button>
         </div>
       </section>
     </div>

@@ -173,3 +173,13 @@ export async function uploadFlyerManual(
   }
   return res.json() as Promise<PipelineRun>;
 }
+
+export async function clearDemoData(
+  token: string,
+  scope: "synthetic_history" | "all_offers"
+): Promise<{ scope: string; deleted_offers: number; deleted_flyers: number; deleted_products: number }> {
+  return request(`/admin/maintenance/clear-demo?scope=${scope}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
