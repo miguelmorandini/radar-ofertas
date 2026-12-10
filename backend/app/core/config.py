@@ -1,9 +1,10 @@
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -38,7 +39,10 @@ class Settings(BaseSettings):
 
     # Storage & CORS
     STORAGE_DIR: Path = Path("./storage/flyers")
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
 
     # Domain defaults
     DEFAULT_FLYER_VALIDITY_DAYS: int = 7
@@ -64,7 +68,8 @@ class Settings(BaseSettings):
             if not stripped:
                 return []
             if stripped.startswith("["):
-                return value
+                parsed = json.loads(stripped)
+                return [str(item) for item in parsed]
             return [item.strip() for item in stripped.split(",") if item.strip()]
         return value
 
