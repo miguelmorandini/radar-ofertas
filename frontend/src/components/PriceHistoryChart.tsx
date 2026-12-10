@@ -50,8 +50,9 @@ export function PriceHistoryChart({ timeline, historicalAvg }: ChartProps) {
           <YAxis
             stroke="#71717a"
             fontSize={12}
+            width={68}
             domain={["auto", "auto"]}
-            tickFormatter={(val) => `R$ ${Number(val).toFixed(0)}`}
+            tickFormatter={(val) => `R$ ${Number(val).toFixed(2).replace(".", ",")}`}
           />
           <Tooltip
             formatter={(val) => formatBRL(Number(val))}
