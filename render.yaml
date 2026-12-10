@@ -8,7 +8,8 @@ services:
     healthCheckPath: /api/v1/health
     dockerCommand: >
       sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+             python -m app.scripts.seed_demo &&
+             uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -27,4 +28,4 @@ services:
       - key: PIPELINE_API_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        sync: false # Ex: ["https://seu-app.vercel.app"]
+        value: "*"

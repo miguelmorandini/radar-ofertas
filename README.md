@@ -65,7 +65,7 @@ GEMINI_API_KEY=sua_chave .venv/bin/python -m app.scripts.test_flyer_extract ../s
 
 ## Deploy gratuito na nuvem (Render + Vercel + Neon/Supabase)
 
-1. **Banco PostgreSQL (`pgvector`):** Crie um projeto gratuito no **Neon** ou **Supabase** e copie a `DATABASE_URL` (`postgresql+psycopg://...`).
-2. **Backend (Render):** Importe o repositório no Render usando o Blueprint [`render.yaml`](./render.yaml). Configure `DATABASE_URL`, `GEMINI_API_KEY`, `APIFY_TOKEN`, `ADMIN_PASSWORD` e `CORS_ORIGINS`.
-3. **Frontend (Vercel):** Importe a pasta `frontend/` na Vercel e defina `NEXT_PUBLIC_API_URL=https://sua-api.onrender.com/api/v1`.
+1. **Banco PostgreSQL (`pgvector`):** Crie um projeto gratuito no **Neon** ou **Supabase** e copie a `DATABASE_URL` padrão (`postgresql://...` — o backend converte automaticamente para `postgresql+psycopg://`).
+2. **Backend (Render):** Importe o repositório no Render via **New + → Blueprint** (lê [`render.yaml`](./render.yaml)). Configure `DATABASE_URL`, `ADMIN_PASSWORD` e, quando quiser coletar tabloides reais, `GEMINI_API_KEY` e `APIFY_TOKEN`. Na primeira inicialização ele roda `alembic upgrade head` + `seed_demo` automaticamente.
+3. **Frontend (Vercel):** Importe o repositório na Vercel com **Root Directory** = `frontend` e defina `BACKEND_URL=https://sua-api.onrender.com`.
 4. **Cron semanal (GitHub Actions):** Nos *Secrets* do repositório GitHub, adicione `BACKEND_URL` e `PIPELINE_API_KEY` para ativar [`.github/workflows/weekly-scrape.yml`](./.github/workflows/weekly-scrape.yml).
