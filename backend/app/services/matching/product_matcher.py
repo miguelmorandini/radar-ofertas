@@ -166,6 +166,17 @@ class ProductMatcher:
             if query_norm == prod_norm:
                 return prod, 1.0, "exact"
 
+            # Avoid confusing distinct meat cuts (e.g. Asa vs Filé vs Coxa vs Acém vs Costela)
+            cut_tokens = {
+                "asa", "coxa", "sobrecoxa", "peito", "file", "coxinha", "tulipa",
+                "coracao", "moela", "acem", "paleta", "patinho", "costela", "musculo",
+                "bisteca", "pernil", "lombo", "picanha", "alcatra", "fraldinha", "cupim",
+            }
+            q_cuts = set(query_norm.split()) & cut_tokens
+            p_cuts = set(prod_norm.split()) & cut_tokens
+            if q_cuts and p_cuts and not (q_cuts & p_cuts):
+                continue
+
             fuzzy_score = fuzz.token_set_ratio(query_norm, prod_norm) / 100.0
             token_sort_score = fuzz.token_sort_ratio(query_norm, prod_norm) / 100.0
             combined_text_score = 0.35 * fuzzy_score + 0.65 * token_sort_score
