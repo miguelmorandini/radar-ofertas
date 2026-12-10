@@ -1,0 +1,61 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: radar_ofertas
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d radar_ofertas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/radar_ofertas
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret-change-in-production}
+      PIPELINE_API_KEY: ${PIPELINE_API_KEY:-dev-pipeline-key}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      APIFY_TOKEN: ${APIFY_TOKEN:-}
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      STORAGE_DIR: /app/storage/flyers
+    ports:
+      - "8000:8000"
+    volumes:
+      - flyer_storage:/app/storage/flyers
+      - ./samples:/samples:ro
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.scripts.seed_demo &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
+  flyer_storage:

@@ -1,0 +1,28 @@
+name: Weekly Supermarket Flyer Scrape
+
+on:
+  schedule:
+    # Toda segunda e quinta às 09:00 UTC (06:00 BRT) — dia clássico de novos tabloides
+    - cron: "0 9 * * 1,4"
+  workflow_dispatch:
+
+jobs:
+  trigger-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render backend and trigger ingestion pipeline
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          PIPELINE_API_KEY: ${{ secrets.PIPELINE_API_KEY }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$PIPELINE_API_KEY" ]; then
+            echo "Secrets BACKEND_URL e PIPELINE_API_KEY não configurados ainda."
+            exit 0
+          fi
+
+          # Acorda o container gratuito do Render antes de disparar o pipeline
+          curl -fsS --retry 5 --retry-delay 10 "$BACKEND_URL/api/v1/health"
+
+          curl -fsS -X POST "$BACKEND_URL/api/v1/admin/pipeline/run?trigger_type=cron" \
+            -H "X-Pipeline-Key: $PIPELINE_API_KEY" \
+            -H "Content-Type: application/json"

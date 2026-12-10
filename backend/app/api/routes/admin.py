@@ -1,0 +1,266 @@
+import re
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.database import get_db
+from app.core.security import (
+    create_access_token,
+    require_admin,
+    require_pipeline_key,
+    verify_admin_credentials,
+)
+from app.models.domain import FlyerPage, Offer, PipelineRun, Product, Supermarket
+from app.schemas.api import (
+    AdminLoginRequest,
+    AdminTokenResponse,
+    PipelineRunOut,
+    ReviewDecisionRequest,
+    ReviewQueueItemOut,
+    SupermarketCreate,
+    SupermarketOut,
+)
+from app.services.extraction.unit_pricing import format_display_unit, to_base_quantity
+from app.services.ingestion.base import IngestionImage, IngestionPost
+from app.services.pipeline import FlyerPipelineService
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug or "mercado"
+
+
+@router.post("/login", response_model=AdminTokenResponse)
+def admin_login(payload: AdminLoginRequest) -> AdminTokenResponse:
+    if not verify_admin_credentials(payload.username, payload.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário ou senha inválidos",
+        )
+    token = create_access_token(payload.username)
+    return AdminTokenResponse(access_token=token)
+
+
+@router.get("/supermarkets", response_model=list[SupermarketOut])
+def admin_list_supermarkets(
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[Supermarket]:
+    return db.query(Supermarket).order_by(Supermarket.name.asc()).all()
+
+
+@router.post("/supermarkets", response_model=SupermarketOut, status_code=201)
+def admin_create_supermarket(
+    payload: SupermarketCreate,
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Supermarket:
+    slug = _slugify(payload.name)
+    if db.query(Supermarket).filter(Supermarket.slug == slug).first():
+        raise HTTPException(status_code=409, detail="Supermercado já cadastrado")
+
+    market = Supermarket(
+        name=payload.name.strip(),
+        slug=slug,
+        city=payload.city.strip(),
+        instagram_handle=payload.instagram_handle,
+        facebook_page=payload.facebook_page,
+        website_url=payload.website_url,
+        is_active=True,
+    )
+    db.add(market)
+    db.commit()
+    db.refresh(market)
+    return market
+
+
+@router.get("/review-queue", response_model=list[ReviewQueueItemOut])
+def list_review_queue(
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[ReviewQueueItemOut]:
+    offers = (
+        db.query(Offer)
+        .options(joinedload(Offer.supermarket))
+        .filter(Offer.review_status == "pending_review")
+        .order_by(Offer.created_at.desc())
+        .all()
+    )
+
+    candidate_ids = [o.candidate_product_id for o in offers if o.candidate_product_id is not None]
+    candidate_map = (
+        {p.id: p for p in db.query(Product).filter(Product.id.in_(candidate_ids)).all()}
+        if candidate_ids
+        else {}
+    )
+    page_ids = [o.flyer_page_id for o in offers if o.flyer_page_id is not None]
+    page_map = (
+        {p.id: p for p in db.query(FlyerPage).filter(FlyerPage.id.in_(page_ids)).all()}
+        if page_ids
+        else {}
+    )
+
+    result: list[ReviewQueueItemOut] = []
+    for o in offers:
+        cand = candidate_map.get(o.candidate_product_id) if o.candidate_product_id else None
+        page = page_map.get(o.flyer_page_id) if o.flyer_page_id else None
+        result.append(
+            ReviewQueueItemOut(
+                offer_id=o.id,
+                supermarket_name=o.supermarket.name,
+                raw_title=o.raw_title,
+                normalized_name=o.normalized_name,
+                brand=o.brand,
+                category=o.category,
+                package_quantity=o.package_quantity,
+                package_unit=o.package_unit,
+                regular_price=float(o.regular_price),
+                conditional_price=float(o.conditional_price) if o.conditional_price is not None else None,
+                extraction_confidence=o.extraction_confidence,
+                match_confidence=o.match_confidence,
+                match_method=o.match_method,
+                review_reason=o.review_reason,
+                suggested_product_id=cand.id if cand else None,
+                suggested_product_name=f"{cand.canonical_name} ({cand.display_unit})" if cand else None,
+                flyer_image_url=f"/api/v1/flyers/images/{page.image_path}" if page else None,
+            )
+        )
+    return result
+
+
+@router.post("/review-queue/{offer_id}/resolve")
+def resolve_review_item(
+    offer_id: int,
+    payload: ReviewDecisionRequest,
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, str | int | None]:
+    offer = db.query(Offer).filter(Offer.id == offer_id).first()
+    if offer is None:
+        raise HTTPException(status_code=404, detail="Oferta não encontrada")
+
+    if payload.action == "reject":
+        offer.review_status = "rejected"
+        db.commit()
+        return {"status": "rejected", "offer_id": offer.id, "product_id": None}
+
+    if payload.action == "approve_suggested":
+        if not offer.candidate_product_id:
+            raise HTTPException(status_code=400, detail="Oferta não possui produto sugerido")
+        offer.product_id = offer.candidate_product_id
+        offer.match_method = "manual"
+        offer.review_status = "approved"
+        offer.review_reason = None
+        db.commit()
+        return {"status": "approved", "offer_id": offer.id, "product_id": offer.product_id}
+
+    if payload.action == "link_product":
+        if not payload.target_product_id:
+            raise HTTPException(status_code=400, detail="Informe target_product_id")
+        target = db.query(Product).filter(Product.id == payload.target_product_id).first()
+        if not target:
+            raise HTTPException(status_code=404, detail="Produto destino não encontrado")
+        offer.product_id = target.id
+        offer.match_method = "manual"
+        offer.review_status = "approved"
+        offer.review_reason = None
+        db.commit()
+        return {"status": "approved", "offer_id": offer.id, "product_id": target.id}
+
+    # create_new_product
+    base_qty, base_unit = to_base_quantity(offer.package_quantity, offer.package_unit)
+    new_prod = Product(
+        canonical_name=(payload.canonical_name or offer.normalized_name).strip(),
+        brand=payload.brand if payload.brand is not None else offer.brand,
+        category=payload.category or offer.category,
+        base_quantity=base_qty,
+        base_unit=base_unit,
+        display_unit=format_display_unit(base_qty, base_unit),
+    )
+    db.add(new_prod)
+    db.flush()
+    offer.product_id = new_prod.id
+    offer.match_method = "manual"
+    offer.review_status = "approved"
+    offer.review_reason = None
+    db.commit()
+    return {"status": "approved", "offer_id": offer.id, "product_id": new_prod.id}
+
+
+@router.post("/flyers/upload", response_model=PipelineRunOut)
+async def upload_flyer_manual(
+    supermarket_id: int = Form(...),
+    caption: str | None = Form(default=None),
+    files: list[UploadFile] = File(...),
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PipelineRun:
+    market = db.query(Supermarket).filter(Supermarket.id == supermarket_id).first()
+    if market is None:
+        raise HTTPException(status_code=404, detail="Supermercado não encontrado")
+
+    run = PipelineRun(
+        trigger_type="upload",
+        adapter_name="manual_upload",
+        status="running",
+        posts_scanned=1,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    try:
+        images: list[IngestionImage] = []
+        for idx, file in enumerate(files):
+            raw = await file.read()
+            images.append(
+                IngestionImage(
+                    page_number=idx + 1,
+                    image_bytes=raw,
+                    mime_type=file.content_type or "image/jpeg",
+                )
+            )
+        post = IngestionPost(
+            supermarket_id=market.id,
+            supermarket_name=market.name,
+            source_type="manual_upload",
+            source_post_id=f"manual_{int(datetime.now(UTC).timestamp())}",
+            caption=caption,
+            posted_at=datetime.now(UTC),
+            images=images,
+        )
+        service = FlyerPipelineService()
+        processed, extracted, flagged = await service.process_post(db, market, post)
+        run.flyers_processed = 1 if processed else 0
+        run.offers_extracted = extracted
+        run.items_flagged_review = flagged
+        run.status = "completed"
+    except Exception as exc:
+        run.status = "failed"
+        run.error_summary = str(exc)
+
+    run.finished_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+@router.post("/pipeline/run", response_model=PipelineRunOut)
+async def trigger_pipeline_run(
+    trigger_type: str = "cron",
+    _: str = Depends(require_pipeline_key),
+    db: Session = Depends(get_db),
+) -> PipelineRun:
+    service = FlyerPipelineService()
+    return await service.run_for_all_supermarkets(db=db, trigger_type=trigger_type)
+
+
+@router.get("/pipeline/runs", response_model=list[PipelineRunOut])
+def list_pipeline_runs(
+    _: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[PipelineRun]:
+    return db.query(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(20).all()

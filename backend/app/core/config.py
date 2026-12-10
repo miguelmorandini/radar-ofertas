@@ -1,0 +1,48 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "Radar de Ofertas API"
+    API_V1_PREFIX: str = "/api/v1"
+    ENVIRONMENT: str = "development"
+
+    # Database: Neon / Supabase PostgreSQL with pgvector, or SQLite for quick local runs
+    DATABASE_URL: str = "sqlite:///./radar_demo.db"
+
+    # Security
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "admin123"
+    JWT_SECRET_KEY: str = "dev-secret-change-in-production-32bytes-min"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    PIPELINE_API_KEY: str = "dev-pipeline-key"
+
+    # AI / Scraping Integrations
+    GEMINI_API_KEY: str = ""
+    GEMINI_VISION_MODEL: str = "gemini-2.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
+
+    APIFY_TOKEN: str = ""
+    APIFY_INSTAGRAM_ACTOR: str = "apify~instagram-post-scraper"
+
+    # Storage & CORS
+    STORAGE_DIR: Path = Path("./storage/flyers")
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    # Domain defaults
+    DEFAULT_FLYER_VALIDITY_DAYS: int = 7
+    AUTO_MATCH_CONFIDENCE_THRESHOLD: float = 0.85
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

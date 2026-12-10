@@ -1,0 +1,218 @@
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.domain import Flyer, FlyerPage, Offer, PipelineRun, Supermarket
+from app.schemas.extraction import FlyerBatchExtraction
+from app.services.extraction.gemini_extractor import GeminiFlyerExtractor
+from app.services.extraction.unit_pricing import normalize_offer_prices
+from app.services.ingestion.apify_adapter import ApifyInstagramAdapter
+from app.services.ingestion.base import IngestionAdapter, IngestionPost
+from app.services.ingestion.storage import FlyerImageStorage
+from app.services.matching.product_matcher import ProductMatcher
+
+
+class FlyerPipelineService:
+    """Orchestrates flyer ingestion -> image storage -> Gemini Vision extraction -> matching -> DB persistence."""
+
+    def __init__(
+        self,
+        extractor: GeminiFlyerExtractor | None = None,
+        storage: FlyerImageStorage | None = None,
+        matcher: ProductMatcher | None = None,
+    ) -> None:
+        self.extractor = extractor or GeminiFlyerExtractor()
+        self.storage = storage or FlyerImageStorage()
+        self.matcher = matcher or ProductMatcher()
+
+    async def run_for_all_supermarkets(
+        self,
+        db: Session,
+        trigger_type: str = "manual",
+        adapter: IngestionAdapter | None = None,
+        posts_per_market: int = 4,
+    ) -> PipelineRun:
+        active_adapter = adapter or ApifyInstagramAdapter()
+        run = PipelineRun(
+            trigger_type=trigger_type,
+            adapter_name=active_adapter.adapter_name,
+            status="running",
+        )
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+
+        errors: list[str] = []
+        markets = db.query(Supermarket).filter(Supermarket.is_active.is_(True)).all()
+
+        for market in markets:
+            try:
+                posts = await active_adapter.fetch_recent_posts(
+                    supermarket_id=market.id,
+                    supermarket_name=market.name,
+                    instagram_handle=market.instagram_handle,
+                    facebook_page=market.facebook_page,
+                    website_url=market.website_url,
+                    limit=posts_per_market,
+                )
+                run.posts_scanned += len(posts)
+                for post in posts:
+                    processed, extracted, flagged = await self.process_post(db, market, post)
+                    if processed:
+                        run.flyers_processed += 1
+                    run.offers_extracted += extracted
+                    run.items_flagged_review += flagged
+            except Exception as exc:
+                errors.append(f"{market.name}: {exc}")
+
+        run.finished_at = datetime.now(UTC)
+        if errors and run.flyers_processed == 0:
+            run.status = "failed"
+        elif errors:
+            run.status = "partial"
+        else:
+            run.status = "completed"
+        run.error_summary = "\n".join(errors) if errors else None
+        db.commit()
+        db.refresh(run)
+        return run
+
+    async def process_post(
+        self,
+        db: Session,
+        market: Supermarket,
+        post: IngestionPost,
+    ) -> tuple[bool, int, int]:
+        # Deduplicate already-ingested posts
+        existing = (
+            db.query(Flyer)
+            .filter(
+                Flyer.supermarket_id == market.id,
+                Flyer.source_post_id == post.source_post_id,
+            )
+            .first()
+        )
+        if existing is not None:
+            return False, 0, 0
+
+        settings = get_settings()
+        saved_pages: list[tuple[int, str, bytes, str, int | None, int | None]] = []
+        for img in post.images:
+            rel_path, raw_bytes, width, height = await self.storage.save_image(
+                supermarket_slug=market.slug,
+                image_bytes=img.image_bytes,
+                image_url=img.image_url,
+            )
+            saved_pages.append(
+                (img.page_number, rel_path, raw_bytes, img.mime_type, width, height)
+            )
+
+        post_date = (post.posted_at or datetime.now(UTC)).date()
+        extraction: FlyerBatchExtraction = self.extractor.extract_flyer_batch(
+            pages=[(p[0], p[2], p[3]) for p in saved_pages],
+            supermarket_hint=market.name,
+            caption=post.caption,
+            reference_date=post_date,
+        )
+
+        flyer_valid_from = extraction.flyer_valid_from or post_date
+        flyer_valid_until = extraction.flyer_valid_until or (
+            flyer_valid_from + timedelta(days=settings.DEFAULT_FLYER_VALIDITY_DAYS)
+        )
+
+        flyer = Flyer(
+            supermarket_id=market.id,
+            source_type=post.source_type,
+            source_post_id=post.source_post_id,
+            source_url=post.source_url,
+            caption=post.caption,
+            posted_at=post.posted_at or datetime.now(UTC),
+            valid_from=flyer_valid_from,
+            valid_until=flyer_valid_until,
+            status="processed" if extraction.is_flyer else "skipped_not_flyer",
+            raw_extraction_json=extraction.model_dump(mode="json"),
+        )
+        db.add(flyer)
+        db.flush()
+
+        page_id_by_num: dict[int, int] = {}
+        for page_num, rel_path, _, _, width, height in saved_pages:
+            page_row = FlyerPage(
+                flyer_id=flyer.id,
+                page_number=page_num,
+                image_path=rel_path,
+                width=width,
+                height=height,
+            )
+            db.add(page_row)
+            db.flush()
+            page_id_by_num[page_num] = page_row.id
+
+        if not extraction.is_flyer:
+            db.commit()
+            return False, 0, 0
+
+        extracted_count = 0
+        flagged_count = 0
+        for item in extraction.offers:
+            eff_reg, eff_cond, unit_val, unit_basis = normalize_offer_prices(
+                regular_price=item.regular_price,
+                conditional_price=item.conditional_price,
+                package_quantity=item.package_quantity,
+                package_unit=item.package_unit,
+                pack_count=item.pack_count,
+                condition_min_qty=item.condition_min_qty,
+                regular_price_is_pack_total=item.regular_price_is_pack_total,
+                conditional_price_is_bundle_total=item.conditional_price_is_bundle_total,
+            )
+
+            embed_input = f"{item.normalized_name} {item.brand or ''} {item.package_quantity or ''} {item.package_unit}"
+            embedding: list[float] | None = None
+            try:
+                embedding = self.extractor.embed_text(embed_input)
+            except Exception:
+                embedding = None
+
+            match = self.matcher.match_or_create(db=db, offer=item, offer_embedding=embedding)
+
+            item_valid_from = item.valid_from or flyer_valid_from
+            item_valid_until = item.valid_until or flyer_valid_until
+            item_valid_until = max(item_valid_until, item_valid_from)
+
+            offer_row = Offer(
+                flyer_id=flyer.id,
+                flyer_page_id=page_id_by_num.get(item.page_number) or next(iter(page_id_by_num.values()), None),
+                supermarket_id=market.id,
+                product_id=match.product.id if match.product else None,
+                candidate_product_id=match.candidate_product.id if match.candidate_product else None,
+                raw_title=item.raw_title,
+                normalized_name=item.normalized_name,
+                brand=item.brand,
+                category=item.category,
+                package_quantity=item.package_quantity,
+                package_unit=item.package_unit,
+                pack_count=item.pack_count,
+                regular_price=eff_reg,
+                original_price=item.original_price,
+                conditional_price=eff_cond,
+                condition_type=item.condition_type,
+                condition_min_qty=item.condition_min_qty,
+                condition_label=item.condition_label,
+                unit_price_value=unit_val,
+                unit_price_basis=unit_basis,
+                valid_from=item_valid_from,
+                valid_until=item_valid_until,
+                extraction_confidence=item.confidence,
+                match_confidence=match.confidence,
+                match_method=match.method,
+                review_status=match.review_status,
+                review_reason=match.review_reason,
+            )
+            db.add(offer_row)
+            extracted_count += 1
+            if match.review_status == "pending_review":
+                flagged_count += 1
+
+        db.commit()
+        return True, extracted_count, flagged_count
