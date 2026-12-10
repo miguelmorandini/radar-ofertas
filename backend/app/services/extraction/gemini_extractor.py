@@ -71,27 +71,37 @@ class GeminiFlyerExtractor:
             contents.append(f"--- Página {page_num} ---")
             contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
 
+        models_to_try = [self.model_name]
+        for fallback in ("gemini-3.5-flash-lite", "gemini-3.6-flash"):
+            if fallback not in models_to_try:
+                models_to_try.append(fallback)
+
         last_exc: Exception | None = None
         response = None
-        for attempt in range(3):
-            try:
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=EXTRACTION_SYSTEM_PROMPT,
-                        response_mime_type="application/json",
-                        response_schema=FlyerBatchExtraction,
-                        temperature=0.1,
-                    ),
-                )
+        for active_model in models_to_try:
+            for attempt in range(3):
+                try:
+                    response = client.models.generate_content(
+                        model=active_model,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            system_instruction=EXTRACTION_SYSTEM_PROMPT,
+                            response_mime_type="application/json",
+                            response_schema=FlyerBatchExtraction,
+                            temperature=0.1,
+                        ),
+                    )
+                    break
+                except genai_errors.APIError as exc:
+                    last_exc = exc
+                    if exc.code == 404:
+                        break
+                    if exc.code in (429, 503) and attempt < 2:
+                        time.sleep(5 * (attempt + 1))
+                        continue
+                    raise
+            if response is not None:
                 break
-            except genai_errors.APIError as exc:
-                last_exc = exc
-                if exc.code in (429, 503) and attempt < 2:
-                    time.sleep(5 * (attempt + 1))
-                    continue
-                raise
         if response is None and last_exc is not None:
             raise last_exc
         assert response is not None
@@ -106,6 +116,7 @@ class GeminiFlyerExtractor:
         result = client.models.embed_content(
             model=self.embedding_model,
             contents=text,
+            config=types.EmbedContentConfig(output_dimensionality=768),
         )
         if result.embeddings:
             return list(result.embeddings[0].values)

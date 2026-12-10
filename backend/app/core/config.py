@@ -31,8 +31,8 @@ class Settings(BaseSettings):
 
     # AI / Scraping Integrations
     GEMINI_API_KEY: str = ""
-    GEMINI_VISION_MODEL: str = "gemini-2.5-flash"
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
+    GEMINI_VISION_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 
     APIFY_TOKEN: str = ""
     APIFY_INSTAGRAM_ACTOR: str = "apify~instagram-post-scraper"
