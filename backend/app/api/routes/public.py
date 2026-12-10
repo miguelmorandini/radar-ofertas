@@ -305,21 +305,69 @@ def optimize_shopping_basket(
     return optimize_basket(db, payload)
 
 
+def _maybe_crop_image(raw_bytes: bytes, media_type: str, crop: str | None) -> tuple[bytes, str]:
+    if not crop:
+        return raw_bytes, media_type
+    try:
+        parts = [int(x.strip()) for x in crop.split(",")]
+        if len(parts) != 4:
+            return raw_bytes, media_type
+        ymin, xmin, ymax, xmax = parts
+        if not (0 <= ymin < ymax <= 1000 and 0 <= xmin < xmax <= 1000):
+            return raw_bytes, media_type
+
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(raw_bytes)) as img:
+            w, h = img.size
+            pad = 25  # 2.5% padding so prices/labels aren't clipped
+            left = max(0, int((max(0, xmin - pad) / 1000.0) * w))
+            top = max(0, int((max(0, ymin - pad) / 1000.0) * h))
+            right = min(w, int((min(1000, xmax + pad) / 1000.0) * w))
+            bottom = min(h, int((min(1000, ymax + pad) / 1000.0) * h))
+            if right <= left or bottom <= top:
+                return raw_bytes, media_type
+            cropped = img.crop((left, top, right, bottom)).convert("RGB")
+            out = BytesIO()
+            cropped.save(out, format="JPEG", quality=85, optimize=True)
+            return out.getvalue(), "image/jpeg"
+    except Exception:
+        return raw_bytes, media_type
+
+
 @router.get("/flyers/images/{file_path:path}")
-def get_flyer_image(file_path: str, db: Session = Depends(get_db)):
+def get_flyer_image(
+    file_path: str,
+    crop: str | None = Query(default=None, description="Optional ymin,xmin,ymax,xmax (0-1000) crop"),
+    db: Session = Depends(get_db),
+):
     from fastapi.responses import Response
 
     settings = get_settings()
     base_dir = Path(settings.STORAGE_DIR).resolve()
     target = (base_dir / file_path).resolve()
     if str(target).startswith(str(base_dir)) and target.is_file():
-        return FileResponse(target)
+        if not crop:
+            return FileResponse(target)
+        raw = target.read_bytes()
+        media = "image/png" if target.suffix.lower() == ".png" else "image/jpeg"
+        content, out_media = _maybe_crop_image(raw, media, crop)
+        return Response(
+            content=content,
+            media_type=out_media,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     page = db.query(FlyerPage).filter(FlyerPage.image_path == file_path).first()
     if page is not None and page.image_data:
+        content, out_media = _maybe_crop_image(
+            page.image_data, page.mime_type or "image/jpeg", crop
+        )
         return Response(
-            content=page.image_data,
-            media_type=page.mime_type or "image/jpeg",
+            content=content,
+            media_type=out_media,
             headers={"Cache-Control": "public, max-age=86400"},
         )
     raise HTTPException(status_code=404, detail="Imagem do tabloide não encontrada")

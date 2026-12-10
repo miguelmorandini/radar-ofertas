@@ -128,6 +128,22 @@ def list_review_queue(
         else {}
     )
 
+    def _format_offer_img(page_obj: FlyerPage | None, offer_obj: Offer | None) -> str | None:
+        if page_obj is None:
+            return None
+        base = f"/api/v1/flyers/images/{page_obj.image_path}"
+        if (
+            offer_obj is not None
+            and offer_obj.bbox_ymin is not None
+            and offer_obj.bbox_xmin is not None
+            and offer_obj.bbox_ymax is not None
+            and offer_obj.bbox_xmax is not None
+            and 0 <= offer_obj.bbox_ymin < offer_obj.bbox_ymax <= 1000
+            and 0 <= offer_obj.bbox_xmin < offer_obj.bbox_xmax <= 1000
+        ):
+            return f"{base}?crop={offer_obj.bbox_ymin},{offer_obj.bbox_xmin},{offer_obj.bbox_ymax},{offer_obj.bbox_xmax}"
+        return base
+
     result: list[ReviewQueueItemOut] = []
     for o in offers:
         cand = candidate_map.get(o.candidate_product_id) if o.candidate_product_id else None
@@ -155,8 +171,8 @@ def list_review_queue(
                 suggested_product_raw_title=cand_offer.raw_title if cand_offer else None,
                 suggested_product_supermarket_name=cand_offer.supermarket.name if cand_offer else None,
                 suggested_product_price=float(cand_offer.regular_price) if cand_offer else None,
-                suggested_product_image_url=f"/api/v1/flyers/images/{cand_page.image_path}" if cand_page else None,
-                flyer_image_url=f"/api/v1/flyers/images/{page.image_path}" if page else None,
+                suggested_product_image_url=_format_offer_img(cand_page, cand_offer),
+                flyer_image_url=_format_offer_img(page, o),
             )
         )
     return result

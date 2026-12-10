@@ -161,6 +161,11 @@ class Offer(Base):
     valid_from: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     valid_until: Mapped[date] = mapped_column(Date, nullable=False, index=True)
 
+    bbox_ymin: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bbox_xmin: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bbox_ymax: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bbox_xmax: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     extraction_confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     match_confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     match_method: Mapped[str] = mapped_column(String(40), default="exact", nullable=False)

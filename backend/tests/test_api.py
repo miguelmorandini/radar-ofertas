@@ -160,3 +160,22 @@ def test_flyer_image_served_from_db_fallback() -> None:
     assert resp.status_code == 200
     assert resp.content == b"\xff\xd8\xff\xe0TESTJPEG"
     assert resp.headers["content-type"] == "image/jpeg"
+
+    # Test real JPEG crop
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (200, 200), color="red").save(buf, format="JPEG")
+    with TestingSessionLocal() as db:
+        page = db.query(FlyerPage).first()
+        assert page is not None
+        page.image_data = buf.getvalue()
+        db.commit()
+
+    cropped = client.get("/api/v1/flyers/images/teste/missing_on_disk.jpg?crop=100,100,500,500")
+    assert cropped.status_code == 200
+    with Image.open(BytesIO(cropped.content)) as out_img:
+        assert out_img.width < 200
+        assert out_img.height < 200

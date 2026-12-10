@@ -74,6 +74,11 @@ class ExtractedOffer(BaseModel):
     valid_from: date | None = Field(default=None, description="Item or section specific start date (YYYY-MM-DD) if different from flyer")
     valid_until: date | None = Field(default=None, description="Item or section specific end date (YYYY-MM-DD) if different from flyer")
 
+    bbox_ymin: int | None = Field(default=None, description="Normalized 0-1000 top Y coordinate of this product card on the page")
+    bbox_xmin: int | None = Field(default=None, description="Normalized 0-1000 left X coordinate of this product card on the page")
+    bbox_ymax: int | None = Field(default=None, description="Normalized 0-1000 bottom Y coordinate of this product card on the page")
+    bbox_xmax: int | None = Field(default=None, description="Normalized 0-1000 right X coordinate of this product card on the page")
+
     confidence: float = Field(default=0.9, description="Extraction confidence from 0.0 to 1.0")
     needs_review_reason: str | None = Field(
         default=None,

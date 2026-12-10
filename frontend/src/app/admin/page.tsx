@@ -19,6 +19,66 @@ import type { PipelineRun, ReviewQueueItem, Supermarket } from "@/lib/types";
 
 const TOKEN_KEY = "radar_ofertas_admin_jwt";
 
+function FlyerCropPreview({
+  url,
+  alt,
+  emptyText,
+}: {
+  url: string | null;
+  alt: string;
+  emptyText: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!url || failed) {
+    return (
+      <div
+        style={{
+          fontSize: "0.78rem",
+          color: "#71717a",
+          padding: "1rem",
+          background: "#f3efe6",
+          borderRadius: "8px",
+          textAlign: "center",
+          border: "1px dashed #cfc6b5",
+        }}
+      >
+        {failed
+          ? "Foto sem cache no banco (coleta anterior). Clique em 'Zerar' e 'Rodar coleta agora' para recarregar."
+          : emptyText}
+      </div>
+    );
+  }
+
+  const fullUrl = `${API_ROOT_URL}${url.split("?")[0]}`;
+  const thumbUrl = `${API_ROOT_URL}${url}`;
+
+  return (
+    <a
+      href={fullUrl}
+      target="_blank"
+      rel="noreferrer"
+      style={{ display: "block", marginTop: "0.25rem" }}
+      title="Clique para abrir a página inteira do panfleto"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={thumbUrl}
+        alt={alt}
+        onError={() => setFailed(true)}
+        style={{
+          width: "100%",
+          maxHeight: "220px",
+          objectFit: "contain",
+          borderRadius: "8px",
+          background: "#f3efe6",
+          border: "1px solid #e5dfd3",
+        }}
+      />
+    </a>
+  );
+}
+
 export default function AdminPage() {
   const [token, setToken] = useState<string | null>(null);
   const [username, setUsername] = useState("admin");
@@ -363,33 +423,11 @@ export default function AdminPage() {
                         <> · Clube: <strong className="mono-num">{formatBRL(item.conditional_price)}</strong></>
                       )}
                     </div>
-                    {item.flyer_image_url ? (
-                      <a
-                        href={`${API_ROOT_URL}${item.flyer_image_url}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ display: "block", marginTop: "0.25rem" }}
-                        title="Clique para abrir o panfleto em tamanho real"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={`${API_ROOT_URL}${item.flyer_image_url}`}
-                          alt={`Panfleto ${item.supermarket_name}`}
-                          style={{
-                            width: "100%",
-                            maxHeight: "220px",
-                            objectFit: "contain",
-                            borderRadius: "8px",
-                            background: "#f3efe6",
-                            border: "1px solid #e5dfd3",
-                          }}
-                        />
-                      </a>
-                    ) : (
-                      <div style={{ fontSize: "0.8rem", color: "#71717a", padding: "1rem", background: "#f3efe6", borderRadius: "8px", textAlign: "center" }}>
-                        Foto do panfleto indisponível
-                      </div>
-                    )}
+                    <FlyerCropPreview
+                      url={item.flyer_image_url}
+                      alt={`Recorte ${item.raw_title}`}
+                      emptyText="Foto do panfleto indisponível"
+                    />
                   </div>
 
                   {/* Item 2: Suggested catalog match */}
@@ -423,33 +461,11 @@ export default function AdminPage() {
                             <> · <strong className="mono-num">{formatBRL(item.suggested_product_price)}</strong></>
                           )}
                         </div>
-                        {item.suggested_product_image_url ? (
-                          <a
-                            href={`${API_ROOT_URL}${item.suggested_product_image_url}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{ display: "block", marginTop: "0.25rem" }}
-                            title="Clique para abrir o panfleto de referência em tamanho real"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={`${API_ROOT_URL}${item.suggested_product_image_url}`}
-                              alt={`Referência ${item.suggested_product_name}`}
-                              style={{
-                                width: "100%",
-                                maxHeight: "220px",
-                                objectFit: "contain",
-                                borderRadius: "8px",
-                                background: "#f3efe6",
-                                border: "1px solid #e5dfd3",
-                              }}
-                            />
-                          </a>
-                        ) : (
-                          <div style={{ fontSize: "0.8rem", color: "#71717a", padding: "1rem", background: "#f3efe6", borderRadius: "8px", textAlign: "center" }}>
-                            Foto do item de referência indisponível
-                          </div>
-                        )}
+                        <FlyerCropPreview
+                          url={item.suggested_product_image_url}
+                          alt={`Referência ${item.suggested_product_name}`}
+                          emptyText="Foto do item de referência indisponível"
+                        />
                       </>
                     ) : (
                       <div style={{ fontSize: "0.85rem", color: "#71717a" }}>
@@ -462,24 +478,24 @@ export default function AdminPage() {
                 <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
                   {item.flyer_image_url && (
                     <a
-                      href={`${API_ROOT_URL}${item.flyer_image_url}`}
+                      href={`${API_ROOT_URL}${item.flyer_image_url.split("?")[0]}`}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-secondary btn-sm"
                     >
                       <ExternalLink size={14} />
-                      <span>Abrir foto nova</span>
+                      <span>Abrir panfleto novo</span>
                     </a>
                   )}
                   {item.suggested_product_image_url && (
                     <a
-                      href={`${API_ROOT_URL}${item.suggested_product_image_url}`}
+                      href={`${API_ROOT_URL}${item.suggested_product_image_url.split("?")[0]}`}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-secondary btn-sm"
                     >
                       <ExternalLink size={14} />
-                      <span>Abrir foto sugerida</span>
+                      <span>Abrir panfleto sugerido</span>
                     </a>
                   )}
                   {item.suggested_product_id && (

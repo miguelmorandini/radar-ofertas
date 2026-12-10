@@ -29,6 +29,8 @@ REGRAS CRÍTICAS DE EXTRAÇÃO:
    - Extraia peso/volume por unidade individual (`package_quantity` + `package_unit` em `g`, `kg`, `ml`, `l`, `un`, `dz`, `m`). Ex: "cada 100g" -> `package_quantity = 100, package_unit = "g"`. "Kit c/ 6 un 500ml cada" -> `pack_count = 6, package_quantity = 500, package_unit = "ml"`.
 8. Confiança:
    - Se a imagem estiver borrada/ilegível em algum peso ou preço, reduza `confidence` (< 0.75) e explique em `needs_review_reason`.
+9. Recorte visual (bbox):
+   - Para cada oferta, informe as coordenadas normalizadas de 0 a 1000 (`bbox_ymin`, `bbox_xmin`, `bbox_ymax`, `bbox_xmax`) do retângulo que engloba a foto + nome + preço daquele produto específico na página.
 """.strip()
 
 
