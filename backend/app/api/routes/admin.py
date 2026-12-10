@@ -1,10 +1,11 @@
+import asyncio
 import re
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.security import (
     create_access_token,
     require_admin,
@@ -248,6 +249,24 @@ async def upload_flyer_manual(
     return run
 
 
+_background_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_pipeline_background(run_id: int) -> None:
+    service = FlyerPipelineService()
+    with SessionLocal() as bg_db:
+        try:
+            await service.execute_existing_run(db=bg_db, run_id=run_id)
+        except Exception as exc:
+            bg_db.rollback()
+            run = bg_db.query(PipelineRun).filter(PipelineRun.id == run_id).first()
+            if run is not None:
+                run.status = "failed"
+                run.error_summary = str(exc)
+                run.finished_at = datetime.now(UTC)
+                bg_db.commit()
+
+
 @router.post("/pipeline/run", response_model=PipelineRunOut)
 async def trigger_pipeline_run(
     trigger_type: str = "cron",
@@ -255,7 +274,11 @@ async def trigger_pipeline_run(
     db: Session = Depends(get_db),
 ) -> PipelineRun:
     service = FlyerPipelineService()
-    return await service.run_for_all_supermarkets(db=db, trigger_type=trigger_type)
+    run = service.create_run(db=db, trigger_type=trigger_type)
+    task = asyncio.create_task(_run_pipeline_background(run.id))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return run
 
 
 @router.get("/pipeline/runs", response_model=list[PipelineRunOut])

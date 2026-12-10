@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -26,27 +27,38 @@ class FlyerPipelineService:
         self.storage = storage or FlyerImageStorage()
         self.matcher = matcher or ProductMatcher()
 
-    async def run_for_all_supermarkets(
+    def create_run(
         self,
         db: Session,
         trigger_type: str = "manual",
-        adapter: IngestionAdapter | None = None,
-        posts_per_market: int = 4,
+        adapter_name: str = "apify_instagram",
     ) -> PipelineRun:
-        active_adapter = adapter or ApifyInstagramAdapter()
         run = PipelineRun(
             trigger_type=trigger_type,
-            adapter_name=active_adapter.adapter_name,
+            adapter_name=adapter_name,
             status="running",
         )
         db.add(run)
         db.commit()
         db.refresh(run)
+        return run
+
+    async def execute_existing_run(
+        self,
+        db: Session,
+        run_id: int,
+        adapter: IngestionAdapter | None = None,
+        posts_per_market: int = 3,
+    ) -> PipelineRun:
+        active_adapter = adapter or ApifyInstagramAdapter()
+        run = db.query(PipelineRun).filter(PipelineRun.id == run_id).first()
+        if run is None:
+            raise ValueError(f"PipelineRun {run_id} não encontrado")
 
         errors: list[str] = []
         markets = db.query(Supermarket).filter(Supermarket.is_active.is_(True)).all()
 
-        for market in markets:
+        async def _fetch_market(market: Supermarket) -> tuple[Supermarket, list[IngestionPost] | Exception]:
             try:
                 posts = await active_adapter.fetch_recent_posts(
                     supermarket_id=market.id,
@@ -56,20 +68,31 @@ class FlyerPipelineService:
                     website_url=market.website_url,
                     limit=posts_per_market,
                 )
-                run.posts_scanned += len(posts)
-                for post in posts:
-                    try:
-                        processed, extracted, flagged = await self.process_post(db, market, post)
-                        if processed:
-                            run.flyers_processed += 1
-                        run.offers_extracted += extracted
-                        run.items_flagged_review += flagged
-                    except Exception as post_exc:
-                        db.rollback()
-                        errors.append(f"{market.name} ({post.source_post_id}): {post_exc}")
+                return market, posts
             except Exception as exc:
-                db.rollback()
-                errors.append(f"{market.name}: {exc}")
+                return market, exc
+
+        fetched = await asyncio.gather(*(_fetch_market(m) for m in markets))
+
+        for market, posts_or_err in fetched:
+            if isinstance(posts_or_err, Exception):
+                errors.append(f"{market.name}: {posts_or_err}")
+                continue
+
+            run.posts_scanned += len(posts_or_err)
+            db.commit()
+
+            for post in posts_or_err:
+                try:
+                    processed, extracted, flagged = await self.process_post(db, market, post)
+                    if processed:
+                        run.flyers_processed += 1
+                    run.offers_extracted += extracted
+                    run.items_flagged_review += flagged
+                    db.commit()
+                except Exception as post_exc:
+                    db.rollback()
+                    errors.append(f"{market.name} ({post.source_post_id}): {post_exc}")
 
         run.finished_at = datetime.now(UTC)
         if errors and run.flyers_processed == 0:
@@ -82,6 +105,26 @@ class FlyerPipelineService:
         db.commit()
         db.refresh(run)
         return run
+
+    async def run_for_all_supermarkets(
+        self,
+        db: Session,
+        trigger_type: str = "manual",
+        adapter: IngestionAdapter | None = None,
+        posts_per_market: int = 3,
+    ) -> PipelineRun:
+        active_adapter = adapter or ApifyInstagramAdapter()
+        run = self.create_run(
+            db=db,
+            trigger_type=trigger_type,
+            adapter_name=active_adapter.adapter_name,
+        )
+        return await self.execute_existing_run(
+            db=db,
+            run_id=run.id,
+            adapter=active_adapter,
+            posts_per_market=posts_per_market,
+        )
 
     async def process_post(
         self,
@@ -114,11 +157,13 @@ class FlyerPipelineService:
             )
 
         post_date = (post.posted_at or datetime.now(UTC)).date()
-        extraction: FlyerBatchExtraction = self.extractor.extract_flyer_batch(
-            pages=[(p[0], p[2], p[3]) for p in saved_pages],
-            supermarket_hint=market.name,
-            caption=post.caption,
-            reference_date=post_date,
+        # Run blocking Gemini Vision extraction off the asyncio event loop
+        extraction: FlyerBatchExtraction = await asyncio.to_thread(
+            self.extractor.extract_flyer_batch,
+            [(p[0], p[2], p[3]) for p in saved_pages],
+            market.name,
+            post.caption,
+            post_date,
         )
 
         flyer_valid_from = extraction.flyer_valid_from or post_date
@@ -158,9 +203,20 @@ class FlyerPipelineService:
             db.commit()
             return False, 0, 0
 
+        # Batch embed all extracted offers for this flyer in one API call
+        embed_inputs = [
+            f"{item.normalized_name} {item.brand or ''} {item.package_quantity or ''} {item.package_unit}"
+            for item in extraction.offers
+        ]
+        embeddings: list[list[float] | None]
+        try:
+            embeddings = await asyncio.to_thread(self.extractor.embed_texts_batch, embed_inputs)
+        except Exception:
+            embeddings = [None for _ in extraction.offers]
+
         extracted_count = 0
         flagged_count = 0
-        for item in extraction.offers:
+        for item, embedding in zip(extraction.offers, embeddings, strict=False):
             eff_reg, eff_cond, unit_val, unit_basis = normalize_offer_prices(
                 regular_price=item.regular_price,
                 conditional_price=item.conditional_price,
@@ -171,13 +227,6 @@ class FlyerPipelineService:
                 regular_price_is_pack_total=item.regular_price_is_pack_total,
                 conditional_price_is_bundle_total=item.conditional_price_is_bundle_total,
             )
-
-            embed_input = f"{item.normalized_name} {item.brand or ''} {item.package_quantity or ''} {item.package_unit}"
-            embedding: list[float] | None = None
-            try:
-                embedding = self.extractor.embed_text(embed_input)
-            except Exception:
-                embedding = None
 
             match = self.matcher.match_or_create(db=db, offer=item, offer_embedding=embedding)
 

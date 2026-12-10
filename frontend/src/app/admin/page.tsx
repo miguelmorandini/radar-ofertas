@@ -78,6 +78,16 @@ export default function AdminPage() {
     Promise.resolve().then(() => loadAdminData(token));
   }, [token, loadAdminData]);
 
+  const hasRunningPipeline = runs.some((r) => r.status === "running");
+
+  useEffect(() => {
+    if (!token || !hasRunningPipeline) return;
+    const interval = setInterval(() => {
+      loadAdminData(token);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [token, hasRunningPipeline, loadAdminData]);
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -135,17 +145,20 @@ export default function AdminPage() {
   const handleRunCron = async () => {
     if (!token) return;
     setErrorMsg(null);
-    setStatusMsg("Executando pipeline de coleta...");
+    setStatusMsg("Iniciando coleta em segundo plano...");
     try {
       const run = await triggerPipelineRun(token);
-      const summary = `Coleta finalizada (${run.status}): ${run.flyers_processed} tabloides, ${run.offers_extracted} ofertas.`;
-      if (run.status === "failed") {
-        setStatusMsg(null);
-        setErrorMsg(run.error_summary ? `${summary} Detalhes: ${run.error_summary}` : summary);
+      if (run.status === "running") {
+        setStatusMsg(
+          `Coleta #${run.id} rodando em segundo plano! A tabela abaixo atualiza sozinha a cada 4s.`
+        );
       } else {
-        setStatusMsg(summary);
-        if (run.error_summary) {
-          setErrorMsg(`Avisos parciais: ${run.error_summary}`);
+        const summary = `Coleta finalizada (${run.status}): ${run.flyers_processed} tabloides, ${run.offers_extracted} ofertas.`;
+        if (run.status === "failed") {
+          setStatusMsg(null);
+          setErrorMsg(run.error_summary ? `${summary} Detalhes: ${run.error_summary}` : summary);
+        } else {
+          setStatusMsg(summary);
         }
       }
       await loadAdminData(token);

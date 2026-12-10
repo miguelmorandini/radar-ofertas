@@ -121,3 +121,16 @@ class GeminiFlyerExtractor:
         if result.embeddings:
             return list(result.embeddings[0].values)
         return None
+
+    def embed_texts_batch(self, texts: list[str]) -> list[list[float] | None]:
+        if not self.api_key or not texts:
+            return [None for _ in texts]
+        client = self._get_client()
+        result = client.models.embed_content(
+            model=self.embedding_model,
+            contents=texts,
+            config=types.EmbedContentConfig(output_dimensionality=768),
+        )
+        if not result.embeddings:
+            return [None for _ in texts]
+        return [list(emb.values) for emb in result.embeddings]
