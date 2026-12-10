@@ -98,9 +98,11 @@ class GeminiFlyerExtractor:
                     last_exc = exc
                     if exc.code == 404:
                         break
-                    if exc.code in (429, 503) and attempt < 2:
-                        time.sleep(5 * (attempt + 1))
-                        continue
+                    if exc.code in (429, 503):
+                        if attempt < 2:
+                            time.sleep(5 * (attempt + 1))
+                            continue
+                        break
                     raise
             if response is not None:
                 break
