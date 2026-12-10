@@ -138,9 +138,16 @@ export default function AdminPage() {
     setStatusMsg("Executando pipeline de coleta...");
     try {
       const run = await triggerPipelineRun(token);
-      setStatusMsg(
-        `Coleta finalizada (${run.status}): ${run.flyers_processed} tabloides, ${run.offers_extracted} ofertas.`
-      );
+      const summary = `Coleta finalizada (${run.status}): ${run.flyers_processed} tabloides, ${run.offers_extracted} ofertas.`;
+      if (run.status === "failed") {
+        setStatusMsg(null);
+        setErrorMsg(run.error_summary ? `${summary} Detalhes: ${run.error_summary}` : summary);
+      } else {
+        setStatusMsg(summary);
+        if (run.error_summary) {
+          setErrorMsg(`Avisos parciais: ${run.error_summary}`);
+        }
+      }
       await loadAdminData(token);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao executar pipeline");
@@ -471,6 +478,7 @@ export default function AdminPage() {
                 <th>Tabloides</th>
                 <th>Ofertas</th>
                 <th>Revisão</th>
+                <th>Detalhes</th>
               </tr>
             </thead>
             <tbody>
@@ -486,6 +494,9 @@ export default function AdminPage() {
                   <td className="mono-num">{r.flyers_processed}</td>
                   <td className="mono-num">{r.offers_extracted}</td>
                   <td className="mono-num">{r.items_flagged_review}</td>
+                  <td style={{ maxWidth: "280px", fontSize: "0.8rem", color: r.error_summary ? "#b91c1c" : "#71717a" }}>
+                    {r.error_summary || "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

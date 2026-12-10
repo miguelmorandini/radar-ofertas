@@ -25,7 +25,13 @@ class FlyerImageStorage:
     ) -> tuple[str, bytes, int | None, int | None]:
         raw_bytes = image_bytes
         if raw_bytes is None and image_url:
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                )
+            }
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True, headers=headers) as client:
                 resp = await client.get(image_url)
                 resp.raise_for_status()
                 raw_bytes = resp.content

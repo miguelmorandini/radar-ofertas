@@ -58,12 +58,17 @@ class FlyerPipelineService:
                 )
                 run.posts_scanned += len(posts)
                 for post in posts:
-                    processed, extracted, flagged = await self.process_post(db, market, post)
-                    if processed:
-                        run.flyers_processed += 1
-                    run.offers_extracted += extracted
-                    run.items_flagged_review += flagged
+                    try:
+                        processed, extracted, flagged = await self.process_post(db, market, post)
+                        if processed:
+                            run.flyers_processed += 1
+                        run.offers_extracted += extracted
+                        run.items_flagged_review += flagged
+                    except Exception as post_exc:
+                        db.rollback()
+                        errors.append(f"{market.name} ({post.source_post_id}): {post_exc}")
             except Exception as exc:
+                db.rollback()
                 errors.append(f"{market.name}: {exc}")
 
         run.finished_at = datetime.now(UTC)

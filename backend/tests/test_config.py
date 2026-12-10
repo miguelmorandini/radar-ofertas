@@ -23,3 +23,12 @@ def test_settings_normalizes_neon_database_url(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host.neon.tech/db")
     s2 = Settings()
     assert s2.DATABASE_URL == "postgresql+psycopg://user:pass@host.neon.tech/db"
+
+
+def test_gemini_schema_serialization() -> None:
+    from google.genai import _transformers as t
+
+    from app.schemas.extraction import FlyerBatchExtraction
+
+    schema = t.t_schema(None, FlyerBatchExtraction)
+    assert "offers" in schema.properties
