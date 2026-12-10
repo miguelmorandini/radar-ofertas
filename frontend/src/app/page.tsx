@@ -72,7 +72,7 @@ export default function HomePage() {
     <div className="container">
       <section className="hero-header">
         <div>
-          <h1 className="hero-title">Melhores ofertas dos tabloides da cidade</h1>
+          <h1 className="hero-title">Melhores ofertas dos tabloides de Matão - SP</h1>
           <p className="hero-subtitle">
             Preços extraídos automaticamente dos panfletos semanais com comparação justa por{" "}
             <strong className="mono-num">R$/kg</strong> ou <strong className="mono-num">R$/L</strong>{" "}

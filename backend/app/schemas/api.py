@@ -18,7 +18,7 @@ class SupermarketOut(BaseModel):
 
 class SupermarketCreate(BaseModel):
     name: str
-    city: str = "Dobrada - SP"
+    city: str = "Matão - SP"
     instagram_handle: str | None = None
     facebook_page: str | None = None
     website_url: str | None = None

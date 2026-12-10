@@ -2,6 +2,7 @@
 set -e
 
 alembic upgrade head
+python -m app.scripts.sync_markets
 if [ "${AUTO_SEED_DEMO:-false}" = "true" ]; then
   python -m app.scripts.seed_demo
 fi

@@ -59,7 +59,7 @@ class Supermarket(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
-    city: Mapped[str] = mapped_column(String(120), default="Dobrada - SP", nullable=False)
+    city: Mapped[str] = mapped_column(String(120), default="Matão - SP", nullable=False)
     instagram_handle: Mapped[str | None] = mapped_column(String(120), nullable=True)
     facebook_page: Mapped[str | None] = mapped_column(String(200), nullable=True)
     website_url: Mapped[str | None] = mapped_column(String(300), nullable=True)

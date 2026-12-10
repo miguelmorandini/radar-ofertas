@@ -51,28 +51,40 @@ def seed_database(db: Session, today: date | None = None) -> None:
             shutil.copy2(src, dest)
             sample_pages[key] = f"{slug}/{fname}"
 
-    # 1. Supermarkets
+    # 1. Supermarkets (Matão - SP)
     simoni = Supermarket(
         name="Supermercado Simoni",
         slug="simoni",
-        city="Dobrada - SP",
+        city="Matão - SP",
         instagram_handle="@supermercadosimoni",
         facebook_page="SupermercadoSimoni",
     )
     amarelinha = Supermarket(
         name="Amarelinha Supermercados",
         slug="amarelinha",
-        city="Dobrada / Região - SP",
-        instagram_handle="@grupoamarelinha",
+        city="Matão - SP",
+        instagram_handle="@amarelinha.supermercados",
         website_url="https://www.grupoamarelinha.com.br",
     )
     bom_bife = Supermarket(
         name="Supermercado Bom Bife",
         slug="bom-bife",
-        city="Dobrada - SP",
+        city="Matão - SP",
         instagram_handle="@supermercadobombife",
     )
-    db.add_all([simoni, amarelinha, bom_bife])
+    paulista = Supermarket(
+        name="Paulista Supermercado",
+        slug="paulista",
+        city="Matão - SP",
+        instagram_handle="@paulistasupermercadomatao",
+    )
+    tenda = Supermarket(
+        name="Tenda Atacado",
+        slug="tenda",
+        city="Matão - SP",
+        instagram_handle="@tendaatacadooficial",
+    )
+    db.add_all([simoni, amarelinha, bom_bife, paulista, tenda])
     db.flush()
 
     # 2. Canonical Products

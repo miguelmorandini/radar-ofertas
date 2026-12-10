@@ -39,7 +39,7 @@ export default function AdminPage() {
 
   // New market state
   const [newMarketName, setNewMarketName] = useState("");
-  const [newMarketCity, setNewMarketCity] = useState("Dobrada - SP");
+  const [newMarketCity, setNewMarketCity] = useState("Matão - SP");
   const [newMarketIg, setNewMarketIg] = useState("");
 
   useEffect(() => {

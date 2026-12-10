@@ -42,7 +42,7 @@ def test_public_offers_history_and_basket_flow() -> None:
 
     markets = client.get("/api/v1/supermarkets")
     assert markets.status_code == 200
-    assert len(markets.json()) == 3
+    assert len(markets.json()) == 5
 
     offers = client.get("/api/v1/offers")
     assert offers.status_code == 200
@@ -116,4 +116,4 @@ def test_admin_clear_demo_data() -> None:
     res_all = client.post("/api/v1/admin/maintenance/clear-demo?scope=all_offers", headers=headers)
     assert res_all.status_code == 200
     assert client.get("/api/v1/offers").json() == []
-    assert len(client.get("/api/v1/supermarkets").json()) == 3
+    assert len(client.get("/api/v1/supermarkets").json()) == 5
