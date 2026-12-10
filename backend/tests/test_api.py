@@ -84,6 +84,8 @@ def test_admin_auth_and_review_queue_resolution() -> None:
     assert queue.status_code == 200
     items = queue.json()
     assert len(items) == 1
+    assert items[0]["suggested_product_raw_title"] is not None
+    assert items[0]["suggested_product_supermarket_name"] is not None
 
     offer_id = items[0]["offer_id"]
     resolve = client.post(

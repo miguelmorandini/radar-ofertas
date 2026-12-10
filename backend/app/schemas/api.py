@@ -173,6 +173,10 @@ class ReviewQueueItemOut(BaseModel):
     review_reason: str | None
     suggested_product_id: int | None
     suggested_product_name: str | None
+    suggested_product_raw_title: str | None = None
+    suggested_product_supermarket_name: str | None = None
+    suggested_product_price: float | None = None
+    suggested_product_image_url: str | None = None
     flyer_image_url: str | None
 
 

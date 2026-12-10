@@ -91,13 +91,37 @@ def list_review_queue(
         .all()
     )
 
-    candidate_ids = [o.candidate_product_id for o in offers if o.candidate_product_id is not None]
+    candidate_ids = list({o.candidate_product_id for o in offers if o.candidate_product_id is not None})
     candidate_map = (
         {p.id: p for p in db.query(Product).filter(Product.id.in_(candidate_ids)).all()}
         if candidate_ids
         else {}
     )
-    page_ids = [o.flyer_page_id for o in offers if o.flyer_page_id is not None]
+
+    # Fetch most recent approved offer (preferring one with a flyer page image) for each candidate product
+    cand_ref_offer: dict[int, Offer] = {}
+    if candidate_ids:
+        ref_offers = (
+            db.query(Offer)
+            .options(joinedload(Offer.supermarket))
+            .filter(Offer.product_id.in_(candidate_ids), Offer.review_status == "approved")
+            .order_by(Offer.flyer_page_id.isnot(None).desc(), Offer.created_at.desc())
+            .all()
+        )
+        for ro in ref_offers:
+            if ro.product_id is not None and ro.product_id not in cand_ref_offer:
+                cand_ref_offer[ro.product_id] = ro
+
+    page_ids = list(
+        {
+            pid
+            for pid in [
+                *[o.flyer_page_id for o in offers],
+                *[ro.flyer_page_id for ro in cand_ref_offer.values()],
+            ]
+            if pid is not None
+        }
+    )
     page_map = (
         {p.id: p for p in db.query(FlyerPage).filter(FlyerPage.id.in_(page_ids)).all()}
         if page_ids
@@ -107,7 +131,9 @@ def list_review_queue(
     result: list[ReviewQueueItemOut] = []
     for o in offers:
         cand = candidate_map.get(o.candidate_product_id) if o.candidate_product_id else None
+        cand_offer = cand_ref_offer.get(cand.id) if cand else None
         page = page_map.get(o.flyer_page_id) if o.flyer_page_id else None
+        cand_page = page_map.get(cand_offer.flyer_page_id) if (cand_offer and cand_offer.flyer_page_id) else None
         result.append(
             ReviewQueueItemOut(
                 offer_id=o.id,
@@ -126,6 +152,10 @@ def list_review_queue(
                 review_reason=o.review_reason,
                 suggested_product_id=cand.id if cand else None,
                 suggested_product_name=f"{cand.canonical_name} ({cand.display_unit})" if cand else None,
+                suggested_product_raw_title=cand_offer.raw_title if cand_offer else None,
+                suggested_product_supermarket_name=cand_offer.supermarket.name if cand_offer else None,
+                suggested_product_price=float(cand_offer.regular_price) if cand_offer else None,
+                suggested_product_image_url=f"/api/v1/flyers/images/{cand_page.image_path}" if cand_page else None,
                 flyer_image_url=f"/api/v1/flyers/images/{page.image_path}" if page else None,
             )
         )

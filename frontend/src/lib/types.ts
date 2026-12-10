@@ -138,6 +138,10 @@ export interface ReviewQueueItem {
   review_reason: string | null;
   suggested_product_id: number | null;
   suggested_product_name: string | null;
+  suggested_product_raw_title: string | null;
+  suggested_product_supermarket_name: string | null;
+  suggested_product_price: number | null;
+  suggested_product_image_url: string | null;
   flyer_image_url: string | null;
 }
 

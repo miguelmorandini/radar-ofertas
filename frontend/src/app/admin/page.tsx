@@ -304,46 +304,159 @@ export default function AdminPage() {
             Nenhum item pendente de revisão. Todas as ofertas extraídas foram normalizadas!
           </p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             {queue.map((item) => (
               <div
                 key={item.offer_id}
                 style={{
-                  padding: "1rem",
-                  borderRadius: "10px",
+                  padding: "1.1rem",
+                  borderRadius: "12px",
                   border: "1px solid #e5dfd3",
                   background: "#faf8f4",
                   display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "space-between",
-                  gap: "1rem",
+                  flexDirection: "column",
+                  gap: "0.9rem",
                 }}
               >
-                <div style={{ maxWidth: "640px" }}>
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.35rem" }}>
-                    <span className="market-tag">{item.supermarket_name}</span>
-                    <span className="mono-num" style={{ fontSize: "0.8rem", color: "#52525b" }}>
-                      Confiança extração: {(item.extraction_confidence * 100).toFixed(0)}% · Match:{" "}
-                      {(item.match_confidence * 100).toFixed(0)}%
+                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                  <span className="mono-num" style={{ fontSize: "0.8rem", color: "#52525b" }}>
+                    Confiança extração: {(item.extraction_confidence * 100).toFixed(0)}% · Match:{" "}
+                    {(item.match_confidence * 100).toFixed(0)}%
+                  </span>
+                  {item.review_reason && (
+                    <span style={{ fontSize: "0.82rem", color: "#9a3412", fontWeight: 600 }}>
+                      Motivo: {item.review_reason}
                     </span>
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: "1rem" }}>{item.raw_title}</div>
-                  <div style={{ fontSize: "0.88rem", color: "#18181b", marginTop: "0.2rem" }}>
-                    Preço: <strong className="mono-num">{formatBRL(item.regular_price)}</strong>
-                    {item.conditional_price !== null && (
-                      <> · Clube: <strong className="mono-num">{formatBRL(item.conditional_price)}</strong></>
+                  )}
+                </div>
+
+                {/* Side-by-side visual comparison of both items */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                    gap: "0.85rem",
+                  }}
+                >
+                  {/* Item 1: New pending offer */}
+                  <div
+                    style={{
+                      background: "#ffffff",
+                      border: "1px solid #e5dfd3",
+                      borderRadius: "10px",
+                      padding: "0.85rem",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
+                      <span style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "#71717a" }}>
+                        Item extraído agora
+                      </span>
+                      <span className="market-tag">{item.supermarket_name}</span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: "0.96rem" }}>{item.raw_title}</div>
+                    <div style={{ fontSize: "0.88rem" }}>
+                      <strong className="mono-num">{formatBRL(item.regular_price)}</strong>
+                      {item.conditional_price !== null && (
+                        <> · Clube: <strong className="mono-num">{formatBRL(item.conditional_price)}</strong></>
+                      )}
+                    </div>
+                    {item.flyer_image_url ? (
+                      <a
+                        href={`${API_ROOT_URL}${item.flyer_image_url}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ display: "block", marginTop: "0.25rem" }}
+                        title="Clique para abrir o panfleto em tamanho real"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`${API_ROOT_URL}${item.flyer_image_url}`}
+                          alt={`Panfleto ${item.supermarket_name}`}
+                          style={{
+                            width: "100%",
+                            maxHeight: "220px",
+                            objectFit: "contain",
+                            borderRadius: "8px",
+                            background: "#f3efe6",
+                            border: "1px solid #e5dfd3",
+                          }}
+                        />
+                      </a>
+                    ) : (
+                      <div style={{ fontSize: "0.8rem", color: "#71717a", padding: "1rem", background: "#f3efe6", borderRadius: "8px", textAlign: "center" }}>
+                        Foto do panfleto indisponível
+                      </div>
                     )}
                   </div>
-                  {item.review_reason && (
-                    <div style={{ fontSize: "0.82rem", color: "#9a3412", marginTop: "0.3rem", fontWeight: 600 }}>
-                      Motivo: {item.review_reason}
+
+                  {/* Item 2: Suggested catalog match */}
+                  <div
+                    style={{
+                      background: "#ffffff",
+                      border: "1px solid #b7dec7",
+                      borderRadius: "10px",
+                      padding: "0.85rem",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
+                      <span style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "#155e3b" }}>
+                        Sugestão do catálogo
+                      </span>
+                      {item.suggested_product_supermarket_name && (
+                        <span className="market-tag">{item.suggested_product_supermarket_name}</span>
+                      )}
                     </div>
-                  )}
-                  {item.suggested_product_name && (
-                    <div style={{ fontSize: "0.82rem", color: "#155e3b", marginTop: "0.2rem" }}>
-                      Sugestão de catálogo: <strong>{item.suggested_product_name}</strong>
-                    </div>
-                  )}
+                    {item.suggested_product_name ? (
+                      <>
+                        <div style={{ fontWeight: 700, fontSize: "0.96rem", color: "#155e3b" }}>
+                          {item.suggested_product_name}
+                        </div>
+                        <div style={{ fontSize: "0.85rem", color: "#52525b" }}>
+                          {item.suggested_product_raw_title || "Sem título de referência"}
+                          {item.suggested_product_price !== null && (
+                            <> · <strong className="mono-num">{formatBRL(item.suggested_product_price)}</strong></>
+                          )}
+                        </div>
+                        {item.suggested_product_image_url ? (
+                          <a
+                            href={`${API_ROOT_URL}${item.suggested_product_image_url}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: "block", marginTop: "0.25rem" }}
+                            title="Clique para abrir o panfleto de referência em tamanho real"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={`${API_ROOT_URL}${item.suggested_product_image_url}`}
+                              alt={`Referência ${item.suggested_product_name}`}
+                              style={{
+                                width: "100%",
+                                maxHeight: "220px",
+                                objectFit: "contain",
+                                borderRadius: "8px",
+                                background: "#f3efe6",
+                                border: "1px solid #e5dfd3",
+                              }}
+                            />
+                          </a>
+                        ) : (
+                          <div style={{ fontSize: "0.8rem", color: "#71717a", padding: "1rem", background: "#f3efe6", borderRadius: "8px", textAlign: "center" }}>
+                            Foto do item de referência indisponível
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div style={{ fontSize: "0.85rem", color: "#71717a" }}>
+                        Nenhum produto parecido encontrado no catálogo (baixa confiança visual).
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
@@ -355,7 +468,18 @@ export default function AdminPage() {
                       className="btn btn-secondary btn-sm"
                     >
                       <ExternalLink size={14} />
-                      <span>Ver foto</span>
+                      <span>Abrir foto nova</span>
+                    </a>
+                  )}
+                  {item.suggested_product_image_url && (
+                    <a
+                      href={`${API_ROOT_URL}${item.suggested_product_image_url}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <ExternalLink size={14} />
+                      <span>Abrir foto sugerida</span>
                     </a>
                   )}
                   {item.suggested_product_id && (
@@ -365,7 +489,7 @@ export default function AdminPage() {
                       onClick={() => handleResolve(item.offer_id, "approve_suggested")}
                     >
                       <CheckCircle2 size={14} />
-                      <span>Vincular sugestão</span>
+                      <span>São iguais — vincular</span>
                     </button>
                   )}
                   <button
@@ -374,7 +498,7 @@ export default function AdminPage() {
                     onClick={() => handleResolve(item.offer_id, "create_new_product")}
                   >
                     <PlusCircle size={14} />
-                    <span>Criar produto novo</span>
+                    <span>São diferentes — criar novo</span>
                   </button>
                   <button
                     type="button"
