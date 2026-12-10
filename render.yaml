@@ -6,10 +6,7 @@ services:
     dockerfilePath: ./Dockerfile
     plan: free
     healthCheckPath: /api/v1/health
-    dockerCommand: >
-      sh -c "alembic upgrade head &&
-             python -m app.scripts.seed_demo &&
-             uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
+    dockerCommand: ./start.sh
     envVars:
       - key: ENVIRONMENT
         value: production
