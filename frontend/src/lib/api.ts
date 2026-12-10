@@ -10,9 +10,11 @@ import type {
 } from "./types";
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "/api/v1";
 
-export const API_ROOT_URL = API_BASE_URL.replace(/\/api\/v1$/, "");
+export const API_ROOT_URL = API_BASE_URL.endsWith("/api/v1")
+  ? API_BASE_URL.slice(0, -"/api/v1".length)
+  : API_BASE_URL;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
