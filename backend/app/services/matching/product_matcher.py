@@ -63,6 +63,7 @@ class ProductMatcher:
                 db=db,
                 normalized_name=offer.normalized_name,
                 brand=offer.brand,
+                offer_category=offer.category,
                 base_qty=base_qty,
                 base_unit=base_unit,
                 offer_embedding=offer_embedding,
@@ -80,6 +81,7 @@ class ProductMatcher:
             db=db,
             normalized_name=offer.normalized_name,
             brand=offer.brand,
+            offer_category=offer.category,
             base_qty=base_qty,
             base_unit=base_unit,
             offer_embedding=offer_embedding,
@@ -133,6 +135,7 @@ class ProductMatcher:
         db: Session,
         normalized_name: str,
         brand: str | None,
+        offer_category: str,
         base_qty: float | None,
         base_unit: str,
         offer_embedding: list[float] | None,
@@ -155,13 +158,17 @@ class ProductMatcher:
                 if ratio < 0.85:
                     continue
 
+            # Category compatibility: avoid matching items across distinct aisles
+            if prod.category and offer_category and prod.category != offer_category:
+                continue
+
             prod_norm = normalize_text(f"{prod.canonical_name} {prod.brand or ''}")
             if query_norm == prod_norm:
                 return prod, 1.0, "exact"
 
             fuzzy_score = fuzz.token_set_ratio(query_norm, prod_norm) / 100.0
             token_sort_score = fuzz.token_sort_ratio(query_norm, prod_norm) / 100.0
-            combined_text_score = 0.6 * fuzzy_score + 0.4 * token_sort_score
+            combined_text_score = 0.35 * fuzzy_score + 0.65 * token_sort_score
 
             # Brand mismatch penalty when both have explicit distinct brands
             if brand_norm and prod.brand:

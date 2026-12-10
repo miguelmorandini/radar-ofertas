@@ -96,3 +96,36 @@ def test_matcher_flags_low_extraction_confidence_for_review() -> None:
     assert res.review_status == "pending_review"
     assert res.product is None
     assert res.review_reason == "Marca ilegível na imagem"
+
+
+def test_matcher_separates_distinct_meat_cuts() -> None:
+    db = _make_session()
+    matcher = ProductMatcher()
+
+    file_frango = ExtractedOffer(
+        raw_title="Filé de Peito de Frango Congelado Lar 1kg",
+        normalized_name="Filé de Frango Congelado",
+        brand="Lar",
+        category="acougue",
+        package_quantity=1,
+        package_unit="kg",
+        regular_price=17.99,
+        confidence=0.95,
+    )
+    res1 = matcher.match_or_create(db, file_frango)
+    assert res1.review_status == "approved"
+
+    asa_frango = ExtractedOffer(
+        raw_title="Asa de Frango Congelada kg",
+        normalized_name="Asa de Frango Congelada",
+        brand=None,
+        category="acougue",
+        package_quantity=1,
+        package_unit="kg",
+        regular_price=15.99,
+        confidence=0.95,
+    )
+    res2 = matcher.match_or_create(db, asa_frango)
+    assert res2.review_status == "approved"
+    assert res2.product is not None
+    assert res2.product.id != res1.product.id

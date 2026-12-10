@@ -10,7 +10,7 @@ from app.services.extraction.gemini_extractor import GeminiFlyerExtractor
 from app.services.extraction.unit_pricing import normalize_offer_prices
 from app.services.ingestion.apify_adapter import ApifyInstagramAdapter
 from app.services.ingestion.base import IngestionAdapter, IngestionPost
-from app.services.ingestion.storage import FlyerImageStorage
+from app.services.ingestion.storage import FlyerImageStorage, compress_image_for_db
 from app.services.matching.product_matcher import ProductMatcher
 
 
@@ -132,7 +132,7 @@ class FlyerPipelineService:
         market: Supermarket,
         post: IngestionPost,
     ) -> tuple[bool, int, int]:
-        # Deduplicate already-ingested posts
+        # Deduplicate already-ingested posts, but backfill missing image_data if container restarted earlier
         existing = (
             db.query(Flyer)
             .filter(
@@ -142,6 +142,27 @@ class FlyerPipelineService:
             .first()
         )
         if existing is not None:
+            missing_pages = (
+                db.query(FlyerPage)
+                .filter(FlyerPage.flyer_id == existing.id, FlyerPage.image_data.is_(None))
+                .all()
+            )
+            if missing_pages:
+                img_by_page = {img.page_number: img for img in post.images}
+                for mp in missing_pages:
+                    src_img = img_by_page.get(mp.page_number)
+                    if src_img:
+                        try:
+                            raw = await self.storage.download_bytes(
+                                image_bytes=src_img.image_bytes,
+                                image_url=src_img.image_url,
+                            )
+                            comp, mime = compress_image_for_db(raw)
+                            mp.image_data = comp
+                            mp.mime_type = mime
+                        except Exception:
+                            pass
+                db.commit()
             return False, 0, 0
 
         settings = get_settings()
@@ -187,11 +208,14 @@ class FlyerPipelineService:
         db.flush()
 
         page_id_by_num: dict[int, int] = {}
-        for page_num, rel_path, _, _, width, height in saved_pages:
+        for page_num, rel_path, raw_bytes, _, width, height in saved_pages:
+            comp_bytes, comp_mime = compress_image_for_db(raw_bytes)
             page_row = FlyerPage(
                 flyer_id=flyer.id,
                 page_number=page_num,
                 image_path=rel_path,
+                image_data=comp_bytes,
+                mime_type=comp_mime,
                 width=width,
                 height=height,
             )

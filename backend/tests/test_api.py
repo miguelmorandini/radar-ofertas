@@ -119,3 +119,44 @@ def test_admin_clear_demo_data() -> None:
     assert res_all.status_code == 200
     assert client.get("/api/v1/offers").json() == []
     assert len(client.get("/api/v1/supermarkets").json()) == 5
+
+
+def test_flyer_image_served_from_db_fallback() -> None:
+    from datetime import date
+
+    from app.models.domain import Flyer, FlyerPage, Supermarket
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    with TestingSessionLocal() as db:
+        m = Supermarket(name="Teste", slug="teste", city="Matão - SP")
+        db.add(m)
+        db.flush()
+        f = Flyer(supermarket_id=m.id, source_type="manual", source_post_id="p1", valid_from=date.today(), valid_until=date.today())
+        db.add(f)
+        db.flush()
+        db.add(FlyerPage(flyer_id=f.id, page_number=1, image_path="teste/missing_on_disk.jpg", image_data=b"\xff\xd8\xff\xe0TESTJPEG", mime_type="image/jpeg"))
+        db.commit()
+
+    app = create_app()
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+
+    resp = client.get("/api/v1/flyers/images/teste/missing_on_disk.jpg")
+    assert resp.status_code == 200
+    assert resp.content == b"\xff\xd8\xff\xe0TESTJPEG"
+    assert resp.headers["content-type"] == "image/jpeg"

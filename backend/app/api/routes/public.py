@@ -306,10 +306,20 @@ def optimize_shopping_basket(
 
 
 @router.get("/flyers/images/{file_path:path}")
-def get_flyer_image(file_path: str) -> FileResponse:
+def get_flyer_image(file_path: str, db: Session = Depends(get_db)):
+    from fastapi.responses import Response
+
     settings = get_settings()
     base_dir = Path(settings.STORAGE_DIR).resolve()
     target = (base_dir / file_path).resolve()
-    if not str(target).startswith(str(base_dir)) or not target.is_file():
-        raise HTTPException(status_code=404, detail="Imagem do tabloide não encontrada")
-    return FileResponse(target)
+    if str(target).startswith(str(base_dir)) and target.is_file():
+        return FileResponse(target)
+
+    page = db.query(FlyerPage).filter(FlyerPage.image_path == file_path).first()
+    if page is not None and page.image_data:
+        return Response(
+            content=page.image_data,
+            media_type=page.mime_type or "image/jpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    raise HTTPException(status_code=404, detail="Imagem do tabloide não encontrada")
